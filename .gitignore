@@ -1,0 +1,42 @@
+# Sensitive — never commit your API keys
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Tests
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Logs (build/review/supervisor output)
+*.log
+*.err
+
+# Local data that the chat app creates at runtime
+_app/data/
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Dashboard status file (runtime)
+agent_status.json
+agent_state.json
+
+# Any accidental .env copies
+.env.backup
+.env.local
