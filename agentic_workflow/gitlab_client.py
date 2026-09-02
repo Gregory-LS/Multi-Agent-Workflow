@@ -199,6 +199,22 @@ class GitLabClient:
                 json={"branch": branch, "ref": ref},
             )
 
+    async def delete_branch(self, branch: str) -> None:
+        """Delete a remote branch (used to reset a stale worker branch on retry)."""
+        async with httpx.AsyncClient() as client:
+            try:
+                await self._request(
+                    client,
+                    "DELETE",
+                    f"/projects/{self._project_path}/repository/branches/{urllib.parse.quote(branch, safe='')}",
+                )
+                logger.info("Deleted branch '%s'", branch)
+            except GitLabError as exc:
+                if "404" in str(exc) or "not found" in str(exc).lower():
+                    logger.info("Branch '%s' did not exist (nothing to delete)", branch)
+                    return
+                raise
+
     async def create_commit(
         self, branch: str, message: str, actions: list[dict[str, Any]]
     ) -> dict[str, Any]:
@@ -252,6 +268,28 @@ class GitLabClient:
                 f"/projects/{self._project_path}/merge_requests/{mr_iid}/changes",
             )
 
+    async def get_merge_request(self, mr_iid: int) -> dict[str, Any]:
+        """Fetch a single merge request (includes merge status)."""
+        async with httpx.AsyncClient() as client:
+            return await self._request(
+                client,
+                "GET",
+                f"/projects/{self._project_path}/merge_requests/{mr_iid}",
+            )
+
+    async def update_merge_request_branch(self, mr_iid: int) -> dict[str, Any]:
+        """Rebase a merge request's branch onto its target branch.
+
+        GitLab equivalent of 'update branch': rebases the source branch onto the
+        latest target branch so stale-branch conflicts resolve automatically.
+        """
+        async with httpx.AsyncClient() as client:
+            return await self._request(
+                client,
+                "PUT",
+                f"/projects/{self._project_path}/merge_requests/{mr_iid}/rebase",
+            )
+
     async def merge_merge_request(self, mr_iid: int) -> dict[str, Any]:
         """Merge (accept) a merge request."""
         async with httpx.AsyncClient() as client:
@@ -292,3 +330,35 @@ class GitLabClient:
 
     async def close_issue(self, iid: int) -> None:
         await self.update_issue(iid, state_event="close")
+
+    async def get_file_content(self, path: str, ref: str = "main") -> str | None:
+        """Fetch the contents of a file from the repo at a given ref."""
+        async with httpx.AsyncClient() as client:
+            try:
+                data = await self._request(
+                    client,
+                    "GET",
+                    f"/projects/{self._project_path}/repository/files/{urllib.parse.quote(path, safe='')}",
+                    params={"ref": ref},
+                )
+                if isinstance(data, dict) and "content" in data:
+                    import base64
+                    return base64.b64decode(data["content"]).decode("utf-8")
+            except GitLabError:
+                pass
+        return None
+
+    async def get_repository_tree(self, branch: str) -> list[dict[str, Any]]:
+        """List all files in a branch (recursive)."""
+        async with httpx.AsyncClient() as client:
+            tree = await self._request(
+                client,
+                "GET",
+                f"/projects/{self._project_path}/repository/tree",
+                params={"ref": branch, "recursive": True, "per_page": 1000},
+            )
+            return [
+                {**t, "path": t.get("path", "")}
+                for t in tree or []
+                if t.get("type") == "blob"
+            ]

@@ -1,8 +1,9 @@
 # Sensitive — never commit your API keys
 .env
 
-# Python
-__pycache__/
+# Virtual environments
+.venv/
+.venv
 *.pyc
 *.pyo
 *.egg-info/

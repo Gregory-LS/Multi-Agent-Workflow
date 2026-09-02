@@ -52,6 +52,30 @@ class Orchestrator:
         issues = await self.gitlab.list_issues(labels=self.settings.orchestration_label)
         return issues[0] if issues else None
 
+    async def _codebase_snapshot(self) -> str:
+        """Fetch a snapshot of the current repository for the orchestrator's context."""
+        try:
+            from .codebase_context import build_codebase_snapshot
+            from .github_client import GitHubClient
+            if isinstance(self.gitlab, GitHubClient):
+                project = await self.gitlab.get_project()
+                default_branch = project.get("default_branch", "main")
+            else:
+                default_branch = "main"
+            return await build_codebase_snapshot(self.gitlab, ref=default_branch)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not build codebase snapshot: %s", exc)
+            return "(Repository snapshot unavailable.)"
+
+    @staticmethod
+    def _project_context() -> str:
+        """Project identity from PROJECT.md, injected into agent prompts."""
+        try:
+            from .config import get_project_context
+            return get_project_context()
+        except Exception:
+            return ""
+
     async def run(self, task: str, context: str | None = None) -> list[dict[str, Any]]:
         """Decompose ``task`` and create tickets. Returns the created issues."""
         settings = self.settings
@@ -78,13 +102,20 @@ class Orchestrator:
                 )
 
         logger.info("Orchestrator: decomposing task with %s", settings.orchestrator_model)
+        repo_snapshot = await self._codebase_snapshot()
         plan = await complete_json(
-            build_orchestrator_messages(task, settings.num_workers, context),
+            build_orchestrator_messages(
+                task, settings.num_workers, context,
+                project_context=self._project_context(),
+                repo_snapshot=repo_snapshot,
+            ),
             models=settings.orchestrator_models,
             api_key=settings.openrouter_api_key,
             max_retries=settings.max_retries,
-            # Decompositions plus hidden reasoning tokens can exceed 4000 tokens.
-            max_tokens=8000,
+            # DeepSeek is a reasoning model and uses many tokens for chain-of-
+            # thought before the JSON. Give it plenty of room.
+            max_tokens=40000,
+            json_mode=False,
         )
 
         tickets = plan.get("tickets")

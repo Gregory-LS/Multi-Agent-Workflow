@@ -27,6 +27,7 @@ async def _post_chat(
     messages: list[dict[str, Any]],
     temperature: float = 0.7,
     max_tokens: int | None = None,
+    json_mode: bool = False,
 ) -> str:
     """Call the OpenRouter chat completions endpoint. Raises on HTTP/transport errors."""
     payload: dict[str, Any] = {
@@ -36,6 +37,8 @@ async def _post_chat(
     }
     if max_tokens:
         payload["max_tokens"] = max_tokens
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
 
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -104,6 +107,7 @@ async def complete(
     max_tokens: int | None = None,
     max_retries: int = 3,
     validate: Callable[[str], None] | None = None,
+    json_mode: bool = False,
 ) -> str:
     """Complete a chat with the first model that works, retrying transient failures.
 
@@ -127,6 +131,7 @@ async def complete(
                         messages=messages,
                         temperature=temperature,
                         max_tokens=max_tokens,
+                        json_mode=json_mode,
                     )
                     if validate is not None:
                         validate(text)  # may raise LLMError for malformed output
@@ -170,6 +175,7 @@ async def complete_json(
     temperature: float = 0.2,
     max_retries: int = 3,
     max_tokens: int = 4000,
+    json_mode: bool = True,
 ) -> dict[str, Any]:
     """Complete and parse the response as a JSON object.
 
@@ -190,6 +196,7 @@ async def complete_json(
         max_retries=max_retries,
         max_tokens=max_tokens,
         validate=_validate,
+        json_mode=json_mode,
     )
     return _parse_json_object(response)
 

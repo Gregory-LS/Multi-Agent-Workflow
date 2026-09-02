@@ -99,6 +99,9 @@ class GitHubClient:
     def _normalise_issue(self, issue: dict[str, Any]) -> dict[str, Any]:
         """Normalise GitHub issue fields to match GitLabClient interface."""
         issue["iid"] = issue.get("number")
+        # GitLab exposes issue text as "description"; GitHub calls it "body".
+        if "description" not in issue and issue.get("body") is not None:
+            issue["description"] = issue.get("body")
         # GitHub returns labels as [{"name": "todo", ...}], flatten to ["todo"]
         if issue.get("labels") and isinstance(issue["labels"], list) and issue["labels"] and isinstance(issue["labels"][0], dict):
             issue["labels"] = [lab["name"] for lab in issue["labels"] if "name" in lab]
@@ -146,6 +149,8 @@ class GitHubClient:
         # Normalise GitHub fields to match GitLab interface.
         for issue in issues or []:
             issue["iid"] = issue.get("number")
+            if "description" not in issue and issue.get("body") is not None:
+                issue["description"] = issue.get("body")
             # GitHub returns labels as [{"name": "todo", ...}], flatten to ["todo"]
             if issue.get("labels") and isinstance(issue["labels"][0], dict):
                 issue["labels"] = [lab["name"] for lab in issue["labels"] if "name" in lab]
@@ -200,11 +205,19 @@ class GitHubClient:
                 )
             if remove:
                 for name in remove:
-                    await self._request(
-                        client,
-                        "DELETE",
-                        f"{self._repo_path}/issues/{iid}/labels/{urllib.parse.quote(name, safe='')}",
-                    )
+                    try:
+                        await self._request(
+                            client,
+                            "DELETE",
+                            f"{self._repo_path}/issues/{iid}/labels/{urllib.parse.quote(name, safe='')}",
+                        )
+                    except GitHubError as exc:
+                        # GitHub returns 404 when the label is not currently
+                        # on the issue (e.g. removing a state label twice).
+                        # That is not an error — treat it as a no-op so callers
+                        # can remove a set of labels blindly.
+                        if "404" not in str(exc):
+                            raise
         return {}
 
     # ------------------------------------------------------------------ comments
@@ -286,6 +299,22 @@ class GitHubClient:
                 if "409" in str(exc) or "empty" in str(exc).lower():
                     logger.info("Empty repo, skipping branch creation: %s", exc)
                     return {}
+                raise
+
+    async def delete_branch(self, branch: str) -> None:
+        """Delete a remote branch (used to reset a stale worker branch on retry)."""
+        async with httpx.AsyncClient() as client:
+            try:
+                await self._request(
+                    client,
+                    "DELETE",
+                    f"{self._repo_path}/git/refs/heads/{branch}",
+                )
+                logger.info("Deleted branch '%s'", branch)
+            except GitHubError as exc:
+                if "404" in str(exc) or "not found" in str(exc).lower():
+                    logger.info("Branch '%s' did not exist (nothing to delete)", branch)
+                    return
                 raise
 
     async def create_commit(
@@ -455,10 +484,15 @@ class GitHubClient:
     def _normalise_pr(self, pr: dict[str, Any]) -> dict[str, Any]:
         """Normalise GitHub pull-request fields to the GitLab MR interface."""
         pr["iid"] = pr.get("number")
+        # GitLab exposes the PR/MR text as "description"; GitHub calls it "body".
+        if "description" not in pr and pr.get("body") is not None:
+            pr["description"] = pr.get("body")
         if "source_branch" not in pr:
             pr["source_branch"] = (pr.get("head") or {}).get("ref", "")
         if "target_branch" not in pr:
             pr["target_branch"] = (pr.get("base") or {}).get("ref", "")
+        if not pr.get("web_url"):
+            pr["web_url"] = pr.get("html_url", "")
         return pr
 
     async def create_merge_request(
@@ -527,6 +561,47 @@ class GitHubClient:
                 json={"merge_method": "merge"},
             )
 
+    async def get_merge_request(self, mr_iid: int) -> dict[str, Any]:
+        """Fetch a single open pull request (includes mergeable state)."""
+        async with httpx.AsyncClient() as client:
+            pr = await self._request(
+                client,
+                "GET",
+                f"{self._repo_path}/pulls/{mr_iid}",
+            )
+        return self._normalise_pr(pr) if isinstance(pr, dict) else pr
+
+    async def update_merge_request_branch(self, mr_iid: int) -> dict[str, Any]:
+        """Bring a pull request's branch up to date with its target branch.
+
+        This is the programmatic equivalent of GitHub's "Update branch" button:
+        it merges the latest target branch (e.g. ``main``) into the PR's source
+        branch. Parallel workers each branch from ``main`` at slightly different
+        times; once one PR merges, the others go stale and GitHub refuses to
+        merge them with 405 "Pull Request has merge conflicts" even when their
+        changes don't overlap. Syncing first resolves those stale conflicts.
+
+        Uses ``POST /repos/{owner}/{repo}/merges`` (base=PR source branch,
+        head=target branch) which creates the merge commit directly. Raises
+        ``GitHubError`` on 409 (genuine conflict) or if merging is not possible.
+        """
+        pr = await self.get_merge_request(mr_iid)
+        source_branch = (pr.get("source_branch") or "").strip()
+        target_branch = (pr.get("target_branch") or "").strip()
+        if not source_branch or not target_branch:
+            raise GitHubError(f"Could not resolve branches for PR #{mr_iid}")
+        async with httpx.AsyncClient() as client:
+            return await self._request(
+                client,
+                "POST",
+                f"{self._repo_path}/merges",
+                json={
+                    "base": source_branch,
+                    "head": target_branch,
+                    "commit_message": f"Merge {target_branch} into {source_branch} (auto-sync PR)",
+                },
+            )
+
     async def close_merge_request(self, mr_iid: int) -> dict[str, Any]:
         """Close (decline) a pull request."""
         async with httpx.AsyncClient() as client:
@@ -558,3 +633,20 @@ class GitHubClient:
 
     async def close_issue(self, iid: int) -> None:
         await self.update_issue(iid, state_event="close")
+
+    async def get_file_content(self, path: str, ref: str = "main") -> str | None:
+        """Fetch the contents of a file from the repo at a given ref."""
+        async with httpx.AsyncClient() as client:
+            try:
+                data = await self._request(
+                    client,
+                    "GET",
+                    f"{self._repo_path}/contents/{urllib.parse.quote(path)}",
+                    params={"ref": ref},
+                )
+                if isinstance(data, dict) and "content" in data:
+                    import base64
+                    return base64.b64decode(data["content"]).decode("utf-8")
+            except GitHubError:
+                pass
+        return None

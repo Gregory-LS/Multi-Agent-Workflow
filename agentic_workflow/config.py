@@ -133,3 +133,26 @@ def get_settings() -> Settings:
     if not hasattr(get_settings, "_cache"):
         get_settings._cache = Settings()  # type: ignore[attr-defined]
     return get_settings._cache  # type: ignore[attr-defined]
+
+
+_PROJECT_FILE = Path(__file__).resolve().parent.parent / "PROJECT.md"
+
+
+def get_project_context() -> str:
+    """Return the project identity text from PROJECT.md.
+
+    This is injected into every agent prompt so all agents (orchestrator,
+    worker, reviewer) know what project they are working on and never drift
+    into building the wrong thing.
+
+    Returns an empty string when PROJECT.md does not exist — callers should
+    fall back to a sensible default in that case.
+    """
+    try:
+        if _PROJECT_FILE.exists():
+            text = _PROJECT_FILE.read_text(encoding="utf-8").strip()
+            if text:
+                return text
+    except OSError:
+        pass
+    return ""

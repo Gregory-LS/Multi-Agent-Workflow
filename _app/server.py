@@ -36,7 +36,7 @@ ATTACHMENTS = DATA / "attachments"
 CONFIG_FILE = DATA / "config.json"
 SKILLS_FILE = DATA / "skills.json"
 
-HOST = os.getenv("HOST", "[IP_ADDRESS]")
+HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8000"))
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 

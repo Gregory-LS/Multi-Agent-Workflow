@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mission Control</title>
+<style>
+:root{--bg:#0d1117;--p:#161b22;--p2:#1c2333;--l:#30363d;--t:#e6edf3;--d:#8b949e;--a:#58a6ff;--g:#3fb950;--y:#d29922;--r:#f85149;--m:ui-monospace,SFMono-Regular,Consolas,monospace}
+*{box-sizing:border-box}
+body{font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;background:var(--bg);color:var(--t);margin:0;padding:20px 24px}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 10px}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.f1{flex:1}
+button{background:var(--p2);color:var(--t);border:1px solid var(--l);border-radius:6px;padding:5px 12px;cursor:pointer;font-size:12px}
+button:hover{border-color:var(--a)}
+button.pri{background:var(--a);color:#fff;font-weight:600}
+button.dan{color:var(--r);border-color:#5a2a30}
+.b{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11px;font-weight:600;line-height:1.8}
+.bg{background:#222;color:var(--d)}.bgg{background:#14351f;color:var(--g)}
+.bgy{background:#3a2f18;color:var(--y)}.bgr{background:#3a1f22;color:var(--r)}
+.crds{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.cd{background:var(--p);border:1px solid var(--l);border-radius:8px;padding:12px 14px}
+.cd .k{font-size:11px;color:var(--d);text-transform:uppercase}
+.cd .v{font-size:24px;font-weight:600;margin-top:2px}
+.gr{display:grid;grid-template-columns:1.3fr 1fr;gap:14px}
+@media(max-width:1000px){.gr{grid-template-columns:1fr}}
+.pn{background:var(--p);border:1px solid var(--l);border-radius:8px;padding:14px;margin-bottom:14px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{color:var(--d);font-size:10px;text-transform:uppercase;text-align:left;padding:4px 6px;border-bottom:1px solid var(--l)}
+td{padding:5px 6px;border-bottom:1px solid var(--l);vertical-align:top}
+.m{font-family:var(--m);font-size:11px;color:var(--d)}
+a{color:var(--a);text-decoration:none}a:hover{text-decoration:underline}
+textarea,input,select{width:100%;background:var(--p2);border:1px solid var(--l);color:var(--t);border-radius:6px;padding:6px 8px;font-size:12px;font-family:var(--m)}
+textarea{min-height:120px}
+.r{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+pre{background:#0d1117;border:1px solid var(--l);border-radius:6px;padding:10px;font-family:var(--m);font-size:11px;max-height:200px;overflow:auto;white-space:pre-wrap}
+.di{color:var(--d)}
+</style>
+</head>
+<body>
+<header><h1>Mission Control</h1><span id=sb class="b bg">?</span><span class=di id=st></span><div class=f1></div><button id=pb onclick=tp()>Pause</button><button class=pri onclick=sb_()>Start build</button><button class=dan title="Complete restart — wipes all tickets & branches. Use only when you want a fresh start." onclick=rst()>Restart</button></header>
+<div class=crds>
+<div class=cd><div class=k>In/todo</div><div class=v id=cT>-</div></div>
+<div class=cd><div class=k>Done</div><div class=v id=cD>-</div></div>
+<div class=cd><div class=k>Blocked</div><div class=v id=cB>-</div></div>
+<div class=cd><div class=k>Open PRs</div><div class=v id=cP>-</div></div>
+</div>
+<div class=gr>
+<div>
+<div class=pn><h2>Tickets</h2><table><thead><tr><th>#</th><th>Title</th><th>W</th><th>State</th><th></th></tr></thead><tbody id=tx></tbody></table></div>
+<div class=pn><h2>PRs</h2><table><thead><tr><th>#</th><th>Title</th><th>Branch</th><th>Status</th><th>Actions</th></tr></thead><tbody id=pr></tbody></table></div>
+<div class=pn><h2>New ticket</h2><div class=r><input id=nt placeholder="Title" style=flex:1><select id=nw style=width:auto><option value=any>any</option><option>worker-1</option><option>worker-2</option><option>worker-3</option></select></div><textarea id=nd placeholder="Description + acceptance criteria + file paths"></textarea><button class=pri onclick=ct()>Create ticket</button></div>
+</div>
+<div>
+<div class=pn><h2>Requirements (next build)</h2><div class=r><select id=rf onchange=lr() style=width:auto></select><button onclick=sr()>Save</button></div><textarea id=rc></textarea><div class=di>Saved locally. Takes effect on next build.</div></div>
+<div class=pn><h2>Orchestrator Chat <span class=di style="font-size:10px">(real orchestrator — can create tickets)</span></h2><div id=oh style="height:340px;overflow-y:auto;margin-bottom:8px;border:1px solid var(--l);border-radius:6px;padding:8px;background:var(--bg)"></div><div class=r><textarea id=og placeholder="Talk to the orchestrator... e.g. create tickets for X / what is the status / prioritize ticket 132" style="flex:1;min-height:0;height:40px;padding:4px 8px"></textarea><button class=pri onclick=sg()>Send</button></div></div>
+<div class=pn><h2>Build log</h2><pre id=lg>(loading...)</pre></div>
+</div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
